@@ -5,8 +5,8 @@
   --line: #2f2b28;
   --text: #f4efe9;
   --muted: #a39b93;
-  --accent: #ff7a45;       /* warmes Orange */
-  --accent-soft: #3a2117;
+  --accent: #ff3b47;       /* Kino-Rot */
+  --accent-soft: #3a1417;
   --ov: #7cc7c0;           /* Originalfassung */
   --ov-soft: #15302d;
   --radius: 18px;
@@ -31,7 +31,7 @@ a { color: inherit; }
 .lead { color: var(--muted); margin: 0 0 28px; }
 .logo { display: inline-flex; }
 .logo span { width: 34px; height: 34px; border-radius: 50%; margin: 0 -6px; mix-blend-mode: screen; }
-.logo span:nth-child(1) { background: #ff7a45; }
+.logo span:nth-child(1) { background: #ff3b47; }
 .logo span:nth-child(2) { background: #ffc145; }
 .logo span:nth-child(3) { background: #7cc7c0; }
 .name-form { text-align: left; }
@@ -47,7 +47,7 @@ a { color: inherit; }
   padding: 14px 0 14px 2px; outline: none;
 }
 .btn-primary {
-  width: 100%; padding: 14px; border-radius: 14px; background: var(--accent); color: #1b0d06;
+  width: 100%; padding: 14px; border-radius: 14px; background: var(--accent); color: #fff;
   font-weight: 700; font-size: 17px;
 }
 .btn-primary:disabled { opacity: .6; }
@@ -117,7 +117,7 @@ a { color: inherit; }
 }
 .poster .wl { z-index: 2;
   position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%;
-  background: var(--accent); display: grid; place-items: center; font-size: 12px; color: #1b0d06;
+  background: var(--accent); display: grid; place-items: center; font-size: 12px; color: #fff;
   box-shadow: 0 2px 6px rgba(0,0,0,.4);
 }
 
@@ -185,7 +185,7 @@ a { color: inherit; }
   border-radius: 999px; font-size: .72rem; color: var(--muted); font-weight: 600;
 }
 .tabbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.tabbar button.on { color: var(--accent); background: rgba(255,122,69,.12); }
+.tabbar button.on { color: var(--accent); background: rgba(255,59,71,.14); }
 
 /* Film-Detail */
 .sheet { position: fixed; inset: 0; z-index: 40; }
@@ -226,3 +226,15 @@ a { color: inherit; }
   .film-card .poster { width: 92px; }
   .poster-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 }
+
+/* Kleine Animationen: Karten blenden weich ein, Antippen gibt Feedback */
+@media (prefers-reduced-motion: no-preference) {
+  .film-card, .show-card, .grid-item { animation: rise .35s ease-out both; }
+  .film-card:nth-child(2), .grid-item:nth-child(2) { animation-delay: .03s; }
+  .film-card:nth-child(3), .grid-item:nth-child(3) { animation-delay: .06s; }
+  .film-card:nth-child(4), .grid-item:nth-child(4) { animation-delay: .09s; }
+  .film-card:nth-child(n+5), .grid-item:nth-child(n+5) { animation-delay: .12s; }
+  .film-card, .grid-item, .day, .chip, .btn-primary, .tabbar button { transition: transform .12s ease, background-color .2s, color .2s; }
+  .film-card:active, .grid-item:active, .day:active, .chip:active, .btn-primary:active, .tabbar button:active { transform: scale(.97); }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
