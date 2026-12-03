@@ -28,7 +28,7 @@ export function parseYorckList(html) {
 
 export function parseYorckDetail(html) {
   const f = nextData(html)?.film?.fields;
-  if (!f) return {};
+  if (!f) return null; // Seite unvollständig ausgeliefert -> beim nächsten Lauf nochmal
   const img = f.poster?.fields?.file?.url;
   return {
     originalTitle: f.originalTitle || null, year: f.year || null, tmdb: f.tmdbId || null,

@@ -38,12 +38,15 @@ async function yorck(cache) {
   const out = [];
   for (const f of films) {
     const key = 'yorck2:' + f.slug;
-    if (!cache[key]) {
-      try { cache[key] = parseYorckDetail(await get('https://www.yorck.de/de/filme/' + f.slug)); }
-      catch (e) { console.warn('Yorck-Detail fehlgeschlagen:', f.slug, e.message); cache[key] = {}; }
-      await sleep(250);
+    if (!cache[key] || !Object.keys(cache[key]).length) {
+      for (let i = 0; i < 2 && !cache[key]?.year; i++) {
+        try { cache[key] = parseYorckDetail(await get('https://www.yorck.de/de/filme/' + f.slug)) || {}; }
+        catch (e) { console.warn('Yorck-Detail fehlgeschlagen:', f.slug, e.message); cache[key] = {}; }
+        await sleep(600);
+      }
+      if (!Object.keys(cache[key]).length) console.warn('Yorck-Detail leer:', f.slug);
     }
-    const d = cache[key];
+    const d = cache[key] || {};
     out.push({
       title: f.title, originalTitle: d.originalTitle, year: d.year, tmdb: d.tmdb, poster: d.poster,
       link: 'https://www.yorck.de/de/filme/' + f.slug,
