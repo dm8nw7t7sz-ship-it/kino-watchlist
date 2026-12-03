@@ -1,6 +1,6 @@
 # Watchlist im Kino (Berlin)
 
-Zeigt, welche Filme deiner Letterboxd-Watchlist gerade in Berliner Kinos laufen: Yorck plus die kleinen Kinos von Indiekino.
+Zeigt, welche Filme deiner Letterboxd-Watchlist gerade in Berliner Kinos laufen: Yorck, die kleinen Kinos von Indiekino und die großen Ketten (CineStar, UCI, CinemaxX, Cineplex, Zoo Palast) über berlin.de/kino.
 
 ## So funktioniert's
 - Jede Nacht holt ein automatischer Job (GitHub Actions, Datei `.github/workflows/update.yml`) das Programm und die Watchlists und speichert sie in `docs/data/`.

@@ -1,11 +1,11 @@
 // Sammelt jede Nacht das Berliner Kinoprogramm und die Watchlists aus usernames.txt.
 // Aufruf: node scrape/run.mjs            (alles)
-//         node scrape/run.mjs --only=yorck|indiekino|letterboxd
+//         node scrape/run.mjs --only=yorck|indiekino|berlinde|letterboxd
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   parseYorckList, parseYorckDetail, parseIndiekinoCinemaList, parseIndiekinoCinema,
-  parseIndiekinoFilm, parseLetterboxdWatchlist, parseLetterboxdFilm, norm,
+  parseIndiekinoFilm, parseLetterboxdWatchlist, parseLetterboxdFilm, parseBerlinCinema, parseBerlinFilm, norm,
 } from './parse.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -14,10 +14,13 @@ const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function get(url, tries = 3, withUrl = false) {
+// berlin.de verlangt, dass sich Programme klar zu erkennen geben
+const BOT_UA = 'kino-watchlist/1.0 (privates Hobbyprojekt; +https://github.com/dm8nw7t7sz-ship-it/kino-watchlist)';
+
+async function get(url, tries = 3, withUrl = false, ua = UA) {
   for (let i = 1; i <= tries; i++) {
     try {
-      const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'de,en;q=0.8' } });
+      const r = await fetch(url, { headers: { 'User-Agent': ua, 'Accept-Language': 'de,en;q=0.8' } });
       if (r.ok) return withUrl ? { text: await r.text(), url: r.url } : await r.text();
       if (r.status === 404) throw Object.assign(new Error(`404 ${url}`), { status: 404 });
       if (i === tries) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status });
@@ -94,17 +97,81 @@ async function indiekino(cache) {
 }
 
 // Gleiche Filme aus verschiedenen Quellen zusammenführen
+// ---------- berlin.de: große Ketten und Kinos, die Yorck und Indiekino nicht abdecken ----------
+// Nummer = /kino/_bin/kinodetail.php/<nr>, Name = wie in der App angezeigt
+const BERLIN_DE = {
+  30176: 'CinemaxX Potsdamer Platz', 30241: 'Zoo Palast', 32139: 'CineStar Cubix Alexanderplatz',
+  30245: 'Kino in der KulturBrauerei', 30181: 'CineStar Tegel', 30177: 'CineStar Hellersdorf',
+  37112: 'UCI Luxe Mercedes Platz', 30239: 'UCI am Eastgate', 30238: 'UCI Gropius Passagen',
+  34187: 'Cineplex Alhambra', 30236: 'Cineplex Titania', 30209: 'Cineplex Neukölln Arcaden',
+  30215: 'Cineplex Spandau', 30174: 'CineMotion Hohenschönhausen', 30157: 'Astra-Filmpalast',
+  30175: 'Colosseum', 34313: 'Kino Spreehöfe', 34524: 'Union Friedrichshagen',
+  30193: 'Filmrauschpalast', 30247: 'Zeughauskino',
+  38567: 'Kino Arsenal im Silent Green Kulturquartier', // gleicher Name wie bei Indiekino -> doppelte fallen raus
+};
+
+async function berlinde(cache) {
+  const base = 'https://www.berlin.de/kino/_bin';
+  const byFilm = new Map();
+  let cinemas = 0;
+  for (const [nr, cinema] of Object.entries(BERLIN_DE)) {
+    let shows;
+    try { shows = parseBerlinCinema(await get(`${base}/kinodetail.php/${nr}`, 3, false, BOT_UA)); }
+    catch (e) { console.warn('berlin.de-Kino fehlgeschlagen:', cinema, e.message); continue; }
+    await sleep(1000);
+    if (shows.length) cinemas++;
+    for (const s of shows) {
+      if (!byFilm.has(s.id)) byFilm.set(s.id, { title: s.title, shows: [] });
+      byFilm.get(s.id).shows.push({ cinema, time: s.time, versions: s.versions, ticket: `https://www.berlin.de/kino/_bin/kinodetail.php/${nr}` });
+    }
+  }
+  const out = [];
+  for (const [id, f] of byFilm) {
+    const key = 'berlinde:' + id;
+    if (!cache[key]) {
+      try { cache[key] = parseBerlinFilm(await get(`${base}/filmdetail.php/${id}/`, 2, false, BOT_UA)); }
+      catch (e) { cache[key] = {}; }
+      await sleep(800);
+    }
+    const d = cache[key];
+    out.push({ title: f.title, year: d.year || null, still: d.still || null, link: `${base}/filmdetail.php/${id}/`, loose: true, shows: f.shows });
+  }
+  console.log(`berlin.de: ${cinemas} Kinos, ${out.length} Filme`);
+  return out;
+}
+
 function merge(lists) {
   const map = new Map();
-  for (const f of lists.flat()) {
-    const k = norm(f.originalTitle || f.title) + '|' + (f.year || '');
-    const prev = map.get(k);
-    if (!prev) { map.set(k, { ...f }); continue; }
+  const all = lists.flat();
+  const add = (prev, f) => {
     prev.shows.push(...f.shows);
     for (const p of ['originalTitle', 'year', 'tmdb', 'imdb', 'link', 'poster', 'still']) prev[p] ??= f[p];
+  };
+  for (const f of all.filter((x) => !x.loose)) {
+    const k = norm(f.originalTitle || f.title) + '|' + (f.year || '');
+    const prev = map.get(k);
+    if (prev) add(prev, f); else map.set(k, { ...f });
+  }
+  // berlin.de kennt nur den deutschen Titel: an vorhandenen Film hängen, wenn Titel und Jahr (±1) passen
+  const byTitle = new Map();
+  for (const f of map.values()) for (const t of [f.title, f.originalTitle]) if (t) {
+    const n = norm(t); if (!byTitle.has(n)) byTitle.set(n, []); byTitle.get(n).push(f);
+  }
+  for (const f of all.filter((x) => x.loose)) {
+    const { loose, ...film } = f;
+    const hit = (byTitle.get(norm(f.title)) || []).find((x) => !x.year || !f.year || Math.abs(x.year - f.year) <= 1);
+    if (hit) { add(hit, film); continue; }
+    const k = norm(f.title) + '|' + (f.year || '');
+    const prev = map.get(k);
+    if (prev) add(prev, film);
+    else { const nf = { ...film }; map.set(k, nf); byTitle.set(norm(f.title), [nf]); }
   }
   const films = [...map.values()];
-  for (const f of films) f.shows.sort((a, b) => a.time.localeCompare(b.time));
+  for (const f of films) {
+    const seen = new Set();
+    f.shows = f.shows.filter((s) => { const k = s.cinema + s.time; if (seen.has(k)) return false; seen.add(k); return true; });
+    f.shows.sort((a, b) => a.time.localeCompare(b.time));
+  }
   return films.sort((a, b) => a.title.localeCompare(b.title, 'de'));
 }
 
@@ -162,10 +229,10 @@ const cacheFile = path.join(DATA, 'filmcache.json');
 const cache = await readJson(cacheFile, {});
 const old = await readJson(path.join(DATA, 'programm.json'), { films: [], sources: {} });
 
-if (!only || only === 'yorck' || only === 'indiekino') {
+if (!only || ['yorck', 'indiekino', 'berlinde'].includes(only)) {
   const sources = {};
   const lists = [];
-  for (const [name, fn] of [['yorck', yorck], ['indiekino', indiekino]]) {
+  for (const [name, fn] of [['yorck', yorck], ['indiekino', indiekino], ['berlinde', berlinde]]) {
     if (only && only !== name) continue;
     try { lists.push(await fn(cache)); sources[name] = 'ok'; }
     catch (e) {

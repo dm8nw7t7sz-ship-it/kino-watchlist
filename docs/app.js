@@ -192,7 +192,7 @@ function renderByFilm(list) {
     }).join('');
 }
 
-const short = (c = '') => c.replace(/ Kino-Bar-Bistro| Filmtheater$|-Filmtheater| Kino$/i, '').trim();
+const short = (c = '') => c.replace(/ Kino-Bar-Bistro| Filmtheater$|-Filmtheater| Kino$| im Silent Green Kulturquartier/i, '').trim();
 
 function renderByTime(list) {
   const shows = list.flatMap(({ f, shows }) => shows.map((s) => ({ f, s }))).sort((a, b) => a.s.time.localeCompare(b.s.time));
@@ -265,7 +265,7 @@ function renderProfile() {
   $('#profileUser').value = state.user;
   const p = state.programm;
   const cinemas = new Set(p.films.flatMap((f) => f.shows.map((s) => s.cinema))).size;
-  $('#dataInfo').textContent = `Programm-Stand ${new Date(p.updated).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} · ${cinemas} Kinos · Quellen: yorck.de, indiekino.de · Angaben ohne Gewähr`;
+  $('#dataInfo').textContent = `Programm-Stand ${new Date(p.updated).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} · ${cinemas} Kinos · Quellen: yorck.de, indiekino.de, berlin.de · Angaben ohne Gewähr`;
 }
 
 // ---------- Film-Detail ----------

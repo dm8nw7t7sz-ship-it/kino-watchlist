@@ -122,3 +122,48 @@ export function norm(s = '') {
     .replace(/^(the|a|an|der|die|das|le|la|les|el|il)\s+/, '')
     .replace(/[^a-z0-9Ѐ-ӿ぀-鿿]/g, '');
 }
+
+// ---------- berlin.de/kino (für die großen Ketten: CineStar, UCI, CinemaxX, Cineplex, Zoo Palast …) ----------
+const versionOf = (s = '') => {
+  const m = s.match(/\((OmU|OmeU|OmdU|OmenglU|OV|OF|OmE)\)/i);
+  return m ? [m[1]] : [];
+};
+// "Wie verhext 3D (OmU)" -> "Wie verhext"
+export const cleanBerlinTitle = (t) => decode(t)
+  .replace(/\s*\((OmU|OmeU|OmdU|OmenglU|OV|OF|OmE)\)/gi, '')
+  .replace(/\s+(2D|3D|IMAX|ATMOS|4DX|D-BOX)\b/gi, '')
+  .replace(/\s*[-–]\s*(Preview|Vorpremiere|Sneak)$/i, '')
+  .trim();
+
+// Kinoseite /kino/_bin/kinodetail.php/<id>: alle Filme mit Tagen und Zeiten
+export function parseBerlinCinema(html) {
+  const shows = [];
+  const parts = html.split(/<span class="js-accordion__trigger">/).slice(1);
+  for (const part of parts) {
+    const rawTitle = part.slice(0, part.indexOf('</span>'));
+    const id = (part.match(/filmdetail\.php\/(\d+)/) || [])[1];
+    if (!id) continue;
+    const end = part.indexOf('</table>');
+    const table = end > 0 ? part.slice(0, end) : part;
+    for (const row of table.matchAll(/<td>\s*\w{2}, (\d{2})\.(\d{2})\.(\d{2})\s*<\/td>\s*<td>([^<]*)<\/td>/g)) {
+      const day = `20${row[3]}-${row[2]}-${row[1]}`;
+      for (const t of row[4].split(',')) {
+        const hm = t.match(/(\d{1,2}):(\d{2})/);
+        if (!hm) continue;
+        shows.push({
+          id, title: cleanBerlinTitle(rawTitle),
+          time: `${day}T${hm[1].padStart(2, '0')}:${hm[2]}`,
+          versions: [...new Set([...versionOf(rawTitle), ...versionOf(t)])],
+        });
+      }
+    }
+  }
+  return shows;
+}
+
+// Filmseite /kino/_bin/filmdetail.php/<id>: Jahr und Bild
+export function parseBerlinFilm(html) {
+  const year = (html.match(/Jahr:\s*<\/[^>]+>\s*<[^>]+>\s*(\d{4})/) || html.match(/Jahr:[\s\S]{0,200}?(\d{4})/) || [])[1];
+  const img = (html.match(/src="(\/kino\/_img\/filmbilder\/[^"]+)"/) || [])[1];
+  return { year: year ? +year : null, still: img ? 'https://www.berlin.de' + img : null };
+}
