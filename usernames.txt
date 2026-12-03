@@ -1,0 +1,3 @@
+# Letterboxd-Namen, deren Watchlist jede Nacht geladen wird (ein Name pro Zeile).
+# Neuen Freund hinzufügen: Namen hier eintragen und speichern.
+konradbraun

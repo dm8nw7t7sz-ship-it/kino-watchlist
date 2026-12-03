@@ -1,0 +1,111 @@
+// Reine Parser-Funktionen: bekommen HTML-Text, geben Daten zurück.
+// Keine Abhängigkeiten, damit sie überall laufen (Node und Browser).
+
+const decode = (s = '') =>
+  s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
+   .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).trim();
+
+const nextData = (html) => {
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  return m ? JSON.parse(m[1]).props.pageProps : null;
+};
+
+// ---------- Yorck ----------
+export function parseYorckList(html) {
+  const p = nextData(html);
+  if (!p?.films) throw new Error('Yorck: keine Filmliste gefunden');
+  return p.films.map((f) => ({
+    slug: f.fields.slug,
+    title: f.fields.title,
+    sessions: (f.fields.sessions || []).map((s) => ({
+      time: s.fields.startTime,
+      versions: s.fields.formats || [],
+      cinema: (s.fields.cinema?.fields?.name || '').trim(),
+    })),
+  }));
+}
+
+export function parseYorckDetail(html) {
+  const f = nextData(html)?.film?.fields;
+  if (!f) return {};
+  return { originalTitle: f.originalTitle || null, year: f.year || null, tmdb: f.tmdbId || null };
+}
+
+// ---------- Indiekino ----------
+export function parseIndiekinoCinemaList(html) {
+  const slugs = [...html.matchAll(/kinoprogramm\/(?:en\/)?berlin\/kinos\/([a-z0-9_\-]+)/g)].map((m) => m[1]);
+  return [...new Set(slugs)];
+}
+
+// today: Date-Objekt "heute" (Berlin). Indiekino mischt ' und " in Attributen, daher ['"].
+export function parseIndiekinoCinema(html, today = new Date()) {
+  const start = html.search(/id=['"]ausgabe_programm['"]/);
+  if (start < 0) return { name: null, website: null, shows: [] };
+  const body = html.slice(start);
+  const name = decode((body.match(/<h2 class=['"]{2}>\s*<a[^>]*>([^<]+)<\/a>/) || [])[1]);
+  const website = (body.match(/<\/h2><p>[\s\S]*?<a href=['"](https?:\/\/[^'"]+)['"]/) || [])[1] || null;
+
+  const shows = [];
+  const blocks = body.split(/<h3 class=['"]datum['"]>/).slice(1);
+  for (const block of blocks) {
+    const head = block.slice(0, block.indexOf('</h3>'));
+    const date = indiekinoDate(head, today);
+    if (!date) continue;
+    for (const t of block.split(/<div class=['"]termin/).slice(1)) {
+      const time = (t.match(/class=['"]zi[^'"]*['"]>\s*(\d{1,2}:\d{2})/) || [])[1];
+      const film = t.match(/class=['"]titel['"]><a href=['"]([^'"]+)['"]>([^<]+)<\/a>/);
+      if (!time || !film) continue;
+      const res = (t.match(/class=['"]res_box['"][^>]*>([\s\S]*?)<\/span>/) || [])[1] || '';
+      const ticket = (res.match(/href=['"](https?:\/\/[^'"]+)['"]/) || [])[1] || website;
+      const versions = [...t.matchAll(/class=['"]fassung['"]>([^<]+)</g)].map((m) => decode(m[1]));
+      shows.push({
+        time: `${date}T${time.padStart(5, '0')}`,
+        versions,
+        filmPath: film[1],
+        title: decode(film[2]),
+        ticket,
+      });
+    }
+  }
+  return { name, website, shows };
+}
+
+function indiekinoDate(head, today) {
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const base = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
+  if (/TODAY|HEUTE/i.test(head)) return iso(base);
+  if (/TOMORROW|MORGEN/i.test(head)) return iso(new Date(base.getTime() + 864e5));
+  const m = head.match(/(\d{1,2})\.(\d{1,2})\./);
+  if (!m) return null;
+  let year = today.getFullYear();
+  if (+m[2] < today.getMonth() + 1 - 6) year++; // Jahreswechsel
+  return `${year}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+export function parseIndiekinoFilm(html) {
+  const box = (html.match(/<p class=['"]filmangaben['"]>([\s\S]*?)<\/p>/) || [])[1] || '';
+  const originalTitle = decode((box.match(/Original title: <\/span>([^<]+)</) || box.match(/Originaltitel: <\/span>([^<]+)</) || [])[1] || '') || null;
+  const year = +((box.match(/\s(\d{4}),\s*\d+\s*min/) || box.match(/\s(\d{4})<br/) || [])[1]) || null;
+  const imdb = (box.match(/imdb\.com\/(?:de\/)?title\/(tt\d+)/) || [])[1] || null;
+  return { originalTitle, year, imdb };
+}
+
+// ---------- Letterboxd ----------
+export function parseLetterboxdWatchlist(html) {
+  const items = [...html.matchAll(/data-item-name="([^"]+)"[\s\S]*?data-item-slug="([^"]+)"/g)].map((m) => {
+    const full = decode(m[1]);
+    const ym = full.match(/^(.*)\s\((\d{4})\)$/);
+    return { name: ym ? ym[1] : full, year: ym ? +ym[2] : null, slug: m[2] };
+  });
+  const pages = [...html.matchAll(/\/watchlist\/page\/(\d+)\//g)].map((m) => +m[1]);
+  return { items, lastPage: pages.length ? Math.max(...pages) : 1 };
+}
+
+// ---------- Abgleich ----------
+export function norm(s = '') {
+  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/&/g, 'and')
+    .replace(/^(the|a|an|der|die|das|le|la|les|el|il)\s+/, '')
+    .replace(/[^a-z0-9Ѐ-ӿ぀-鿿]/g, '');
+}

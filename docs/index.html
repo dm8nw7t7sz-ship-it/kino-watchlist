@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Watchlist im Kino</title>
+  <meta name="description" content="Welche Filme deiner Letterboxd-Watchlist laufen gerade in Berlin?">
+  <meta name="theme-color" content="#14181c">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Watchlist im Kino <span class="city">Berlin</span></h1>
+  </header>
+
+  <main>
+    <section id="login" class="card">
+      <form id="userForm">
+        <label for="user">Dein Letterboxd-Name</label>
+        <div class="row">
+          <span class="prefix">letterboxd.com/</span>
+          <input id="user" name="user" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="name" required>
+          <button type="submit">Los</button>
+        </div>
+      </form>
+      <details class="alt">
+        <summary>Oder Watchlist-Datei hochladen</summary>
+        <p>Bei Letterboxd: Settings → Data → Export your data. Die heruntergeladene ZIP-Datei (oder die <code>watchlist.csv</code> daraus) hier auswählen.</p>
+        <input type="file" id="file" accept=".csv,.zip">
+      </details>
+    </section>
+
+    <section id="status" class="status" hidden></section>
+
+    <section id="filters" hidden>
+      <label><input type="checkbox" id="ovOnly"> nur OV / OmU</label>
+      <select id="when">
+        <option value="7">nächste 7 Tage</option>
+        <option value="1">heute</option>
+        <option value="2">heute + morgen</option>
+        <option value="99">alles</option>
+      </select>
+    </section>
+
+    <section id="results"></section>
+  </main>
+
+  <footer>
+    <span id="updated"></span>
+    · Programm: <a href="https://www.yorck.de" target="_blank" rel="noopener">Yorck</a>,
+    <a href="https://www.indiekino.de" target="_blank" rel="noopener">Indiekino</a>
+    · Angaben ohne Gewähr
+  </footer>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
