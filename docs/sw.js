@@ -1,6 +1,6 @@
 // Einfacher Service Worker: App-Dateien offline verfügbar, Daten immer frisch versuchen.
-const CACHE = 'kino-v4';
-const SHELL = ["./", "index.html", "style.css?v=4", "app.js?v=4", "manifest.json", "icon.svg"];
+const CACHE = 'kino-v5';
+const SHELL = ["./", "index.html", "style.css?v=5", "app.js?v=5", "manifest.json", "icon.svg"];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

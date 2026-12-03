@@ -162,7 +162,7 @@ a { color: inherit; }
 }
 
 /* Filme-Raster */
-.poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 12px; }
+.poster-grid { margin-bottom: 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 12px; }
 .grid-item { text-align: left; display: block; align-self: start; width: 100%; }
 .grid-item .gt { font-size: .85rem; font-weight: 600; margin-top: 6px; line-height: 1.25; }
 .grid-item .gs { font-size: .75rem; color: var(--muted); }

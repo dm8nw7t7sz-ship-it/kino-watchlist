@@ -19,7 +19,7 @@ function norm(s = '') {
 }
 
 const OV = /^(OV|OmU|OmeU|OmdU|OmenglU|OF|OmE)$/i;
-const DAYS = 10;
+const DAYS = 35; // gut 1 Monat in der Tagesleiste
 
 const state = {
   programm: null,
@@ -146,7 +146,7 @@ function renderDays() {
     const d = dayDate(i);
     const has = state.watch && filmsForWatchDot(i);
     html += `<button class="day ${i === state.day ? 'on' : ''} ${has ? 'has' : ''}" data-day="${i}">
-      <div class="dn">${i === 0 ? 'Heute' : d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</div>
+      <div class="dn">${i === 0 ? 'Heute' : d.getDate() === 1 ? d.toLocaleDateString('de-DE', { month: 'short' }).replace('.', '') : d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</div>
       <div class="dd">${d.getDate()}</div><div class="dot"></div></button>`;
   }
   el.innerHTML = html;
@@ -229,18 +229,34 @@ function renderFilms() {
     .filter((f) => f.onList)
     .map((f) => ({ f, shows: f.shows.filter((s) => s.time >= from && (!state.ovOnly || isOv(s))) }))
     .filter((x) => x.shows.length)
-    .sort((a, b) => a.shows.length - b.shows.length);
+    .sort((a, b) => a.shows[0].time.localeCompare(b.shows[0].time));
   $('#filmsSub').textContent = state.watch
-    ? `${films.length} Film${films.length === 1 ? '' : 'e'} von deiner Watchlist laufen`
+    ? `${films.length} Film${films.length === 1 ? '' : 'e'} von deiner Watchlist im Programm`
     : 'Gib im Profil deinen Letterboxd-Namen ein';
-  $('#filmGrid').innerHTML = films.length ? films.map(({ f, shows }) => {
-    const next = shows[0];
-    const dayOff = Math.round((new Date(next.time.slice(0, 10) + 'T12:00') - new Date(today + 'T12:00')) / 864e5);
-    const when = dayOff === 0 ? 'heute' : dayOff === 1 ? 'morgen' : new Date(next.time).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' });
-    const rare = shows.length <= 3 ? ' · selten!' : '';
-    return `<button class="grid-item" data-film="${esc(f.key)}">${posterHtml(f, '', false)}
-      <div class="gt">${esc(f.title)}</div><div class="gs">ab ${when}${rare}</div></button>`;
-  }).join('') : `<div class="empty" style="grid-column:1/-1"><b>Gerade nichts</b>Keiner deiner Filme läuft in den nächsten Tagen.</div>`;
+  if (!films.length) {
+    $('#filmGrid').innerHTML = `<div class="empty"><b>Gerade nichts</b>Keiner deiner Filme steht im Programm.</div>`;
+    return;
+  }
+  // Zeitleiste: nach der nächsten Vorstellung gruppiert
+  const offOf = (t) => Math.round((new Date(t.slice(0, 10) + 'T12:00') - new Date(today + 'T12:00')) / 864e5);
+  const monthName = (t) => new Date(t.slice(0, 10) + 'T12:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  const groups = [];
+  for (const x of films) {
+    const t = x.shows[0].time, off = offOf(t);
+    let label = off < 7 ? 'Diese Woche' : off < 14 ? 'Nächste Woche' : monthName(t);
+    if (off >= 14 && t.slice(0, 7) === today.slice(0, 7)) label = 'Später im ' + monthName(t).split(' ')[0];
+    if (!groups.length || groups[groups.length - 1].label !== label) groups.push({ label, items: [] });
+    groups[groups.length - 1].items.push(x);
+  }
+  $('#filmGrid').innerHTML = groups.map((g) => `<div class="section-head">${esc(g.label)}<span class="count">${g.items.length}</span></div>
+    <div class="poster-grid">${g.items.map(({ f, shows }) => {
+      const next = shows[0];
+      const off = offOf(next.time);
+      const when = off === 0 ? 'heute' : off === 1 ? 'morgen' : new Date(next.time).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' });
+      const rare = shows.length <= 3 ? ' · selten!' : '';
+      return `<button class="grid-item" data-film="${esc(f.key)}">${posterHtml(f, '', false)}
+        <div class="gt">${esc(f.title)}</div><div class="gs">${off < 14 ? 'ab ' : ''}${when}${rare}</div></button>`;
+    }).join('')}</div>`).join('');
 }
 
 function renderProfile() {
