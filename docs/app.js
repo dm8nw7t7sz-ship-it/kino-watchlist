@@ -1,9 +1,14 @@
 // Watchlist im Kino – läuft komplett im Browser.
-const $ = (s) => document.querySelector(s);
+// Mini-Server (Cloudflare Worker), der Watchlists live von Letterboxd holt. Leer = nur vorbereitete Dateien.
+const API = 'https://kino-watchlist.n466zkvv72.workers.dev';
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
 };
+const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // gleiche Normalisierung wie scrape/parse.mjs
 function norm(s = '') {
@@ -13,188 +18,370 @@ function norm(s = '') {
     .replace(/[^a-z0-9Ѐ-ӿ぀-鿿]/g, '');
 }
 
-let programm = null;
-let watchlist = null; // [{name, year}]
+const OV = /^(OV|OmU|OmeU|OmdU|OmenglU|OF|OmE)$/i;
+const DAYS = 10;
 
+const state = {
+  programm: null,
+  user: store.get('user') || '',
+  watch: null,          // { slugs:Set, titles:[{n,y}], count }
+  day: 0,               // 0 = heute
+  mode: store.get('mode') || 'film',
+  scope: store.get('scope') || 'watch',
+  ovOnly: store.get('ovOnly') === '1',
+  view: 'calendar',
+};
+
+// ---------- Hilfen für Zeit ----------
+const pad = (n) => String(n).padStart(2, '0');
+const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const nowIso = () => { const d = new Date(); return `${isoDay(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const dayDate = (offset) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + offset); return d; };
+const dayLabel = (offset) => offset === 0 ? 'Heute' : offset === 1 ? 'Morgen'
+  : dayDate(offset).toLocaleDateString('de-DE', { weekday: 'long' });
+const longDate = (d) => d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+
+// ---------- Daten ----------
 async function loadProgramm() {
-  if (programm) return programm;
   const r = await fetch('data/programm.json', { cache: 'no-cache' });
-  programm = await r.json();
-  const d = new Date(programm.updated);
-  $('#updated').textContent = 'Programm-Stand: ' + d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
-  return programm;
+  state.programm = await r.json();
+  for (const f of state.programm.films) {
+    f.key = f.lb || norm(f.title) + (f.year || '');
+    f.img = f.lbPoster || f.poster || f.still || null;
+  }
 }
 
-function status(msg, err = false) {
-  const el = $('#status');
-  el.hidden = !msg;
-  el.textContent = msg || '';
-  el.classList.toggle('err', err);
-}
-
-// ---------- Watchlist laden ----------
-async function loadUser(user) {
-  user = user.trim().toLowerCase().replace(/^.*letterboxd\.com\//, '').replace(/\/.*$/, '');
-  if (!user) return;
-  $('#user').value = user;
-  store.set('user', user);
-  status('Lade Watchlist von ' + user + ' …');
+async function fetchWatchlist(user) {
+  // 1. live über den Mini-Server, 2. vorbereitete Datei aus dem nächtlichen Lauf
+  if (API) {
+    try {
+      const r = await fetch(`${API}/watchlist?u=${encodeURIComponent(user)}`);
+      if (r.ok) return await r.json();
+      if (r.status === 404) throw new Error('notfound');
+    } catch (e) { if (e.message === 'notfound') throw e; }
+  }
   const r = await fetch(`data/watchlists/${encodeURIComponent(user)}.json`, { cache: 'no-cache' });
-  if (!r.ok) {
-    status(`Für „${user}“ ist noch keine Watchlist hinterlegt. Der Name muss einmal in die Datei usernames.txt eingetragen werden (frag Konrad), danach ist sie am nächsten Morgen da. Bis dahin geht der Datei-Upload unten.`, true);
-    return;
-  }
+  if (!r.ok) throw new Error(API ? 'offline' : 'unknown');
   const w = await r.json();
-  if (!w.items.length && w.error) {
-    status(`Die Watchlist von „${user}“ konnte nicht gelesen werden (${w.error}). Ist sie öffentlich?`, true);
-    return;
-  }
-  watchlist = w.items;
-  const when = w.updated ? new Date(w.updated).toLocaleDateString('de-DE') : '';
-  status(`${w.items.length} Filme auf der Watchlist von ${user}${when ? ' (Stand ' + when + ')' : ''}.`);
-  render();
+  if (!w.items.length && w.error) throw new Error('notfound');
+  return w;
 }
 
-function parseCsv(text) {
-  const rows = [];
-  let row = [], cell = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-      else if (c === '"') q = false;
-      else cell += c;
-    } else if (c === '"') q = true;
-    else if (c === ',') { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell); rows.push(row); row = []; cell = '';
-    } else cell += c;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  const head = rows.shift().map((h) => h.trim().toLowerCase());
-  const iName = head.indexOf('name'), iYear = head.indexOf('year');
-  return rows.filter((r) => r[iName]).map((r) => ({ name: r[iName], year: +r[iYear] || null }));
+function setWatch(w) {
+  state.watch = {
+    slugs: new Set(w.items.map((i) => i.slug).filter(Boolean)),
+    titles: w.items.map((i) => ({ n: norm(i.name), y: i.year })),
+    count: w.items.length,
+    updated: w.updated,
+  };
 }
 
-async function loadFile(file) {
-  status('Lese Datei …');
-  let text;
-  if (file.name.toLowerCase().endsWith('.zip')) {
-    const zip = await JSZip.loadAsync(file);
-    const entry = Object.values(zip.files).find((f) => /(^|\/)watchlist\.csv$/i.test(f.name));
-    if (!entry) return status('In der ZIP-Datei wurde keine watchlist.csv gefunden.', true);
-    text = await entry.async('string');
-  } else text = await file.text();
+function onWatchlist(f) {
+  const w = state.watch;
+  if (!w) return false;
+  if (f.lb) return w.slugs.has(f.lb);
+  const t = norm(f.title), o = f.originalTitle ? norm(f.originalTitle) : null;
+  return w.titles.some((i) => (i.n === t || i.n === o) && (!i.y || !f.year || Math.abs(i.y - f.year) <= 1));
+}
+
+const cleanUser = (u) => u.trim().toLowerCase().replace(/^.*letterboxd\.com\//, '').replace(/^@/, '').replace(/\/.*$/, '');
+
+async function login(user, msgEl, btn) {
+  user = cleanUser(user);
+  if (!user) return false;
+  msgEl.className = 'form-msg';
+  msgEl.textContent = 'Lade deine Watchlist …';
+  if (btn) btn.disabled = true;
   try {
-    watchlist = parseCsv(text);
-    store.set('csvWatchlist', JSON.stringify(watchlist));
-    store.set('user', '');
-    status(`${watchlist.length} Filme aus der Datei geladen.`);
-    render();
+    const w = await fetchWatchlist(user);
+    setWatch(w);
+    state.user = user;
+    store.set('user', user);
+    store.set('watch:' + user, JSON.stringify(w));
+    msgEl.textContent = '';
+    return true;
   } catch (e) {
-    status('Die Datei konnte nicht gelesen werden.', true);
-  }
+    msgEl.className = 'form-msg err';
+    msgEl.textContent = e.message === 'notfound'
+      ? `Unter „${user}“ gibt es keine öffentliche Watchlist. Stimmt der Name?`
+      : e.message === 'unknown'
+        ? `„${user}“ ist noch nicht freigeschaltet. Bitte Konrad, den Namen einzutragen.`
+        : 'Gerade keine Verbindung zu Letterboxd. Versuch es gleich nochmal.';
+    return false;
+  } finally { if (btn) btn.disabled = false; }
 }
 
-// ---------- Abgleich ----------
-function matches(item, film) {
-  const n = norm(item.name);
-  if (!n) return false;
-  const titleHit = n === norm(film.title) || (film.originalTitle && n === norm(film.originalTitle));
-  if (!titleHit) return false;
-  return !item.year || !film.year || Math.abs(item.year - film.year) <= 1;
+// ---------- Filtern ----------
+function filmsFor(dayOffset) {
+  const day = isoDay(dayDate(dayOffset));
+  const from = dayOffset === 0 ? nowIso() : '';
+  const out = [];
+  for (const f of state.programm.films) {
+    if (state.scope === 'watch' && !f.onList) continue;
+    const shows = f.shows.filter((s) => s.time.startsWith(day) && s.time >= from && (!state.ovOnly || s.versions.some((v) => OV.test(v))));
+    if (shows.length) out.push({ f, shows });
+  }
+  return out;
 }
 
-async function render() {
-  if (!watchlist) return;
-  const p = await loadProgramm();
-  const ovOnly = $('#ovOnly').checked;
-  const days = +$('#when').value;
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const until = new Date(startOfToday.getTime() + days * 864e5);
-  const nowLocal = toLocalIso(new Date(now.getTime() - 15 * 60e3));
+function markWatchlist() {
+  for (const f of state.programm.films) f.onList = onWatchlist(f);
+}
 
-  const hits = [];
-  for (const film of p.films) {
-    const item = watchlist.find((w) => matches(w, film));
-    if (!item) continue;
-    const shows = film.shows.filter((s) =>
-      s.time >= nowLocal && new Date(s.time) < until &&
-      (!ovOnly || s.versions.some((v) => /^(OV|OmU|OmeU|OmdU|OmenglU)$/i.test(v))));
-    if (shows.length) hits.push({ film, item, shows });
+// ---------- Darstellung ----------
+function posterHtml(f, cls = '', showBadge = true) {
+  const badge = showBadge && f.onList && state.scope === 'all' ? '<span class="wl" title="Auf deiner Watchlist">★</span>' : '';
+  return `<div class="poster ${cls}">${f.img
+    ? `<img src="${esc(f.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`
+    : ''}<div class="ph">${esc(f.title)}</div>${badge}</div>`;
+}
+
+function isOv(s) { return s.versions.some((v) => OV.test(v)); }
+function versionTags(s) { return s.versions.map((v) => `<span class="tag ${OV.test(v) ? 'ov' : ''}">${esc(v)}</span>`).join(''); }
+
+function renderDays() {
+  const el = $('#days');
+  let html = '';
+  for (let i = 0; i < DAYS; i++) {
+    const d = dayDate(i);
+    const has = state.watch && filmsForWatchDot(i);
+    html += `<button class="day ${i === state.day ? 'on' : ''} ${has ? 'has' : ''}" data-day="${i}">
+      <div class="dn">${i === 0 ? 'Heute' : d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</div>
+      <div class="dd">${d.getDate()}</div><div class="dot"></div></button>`;
   }
-  // seltene Vorstellungen (Klassiker, Einzeltermine) zuerst, große Neustarts ans Ende
-  hits.sort((a, b) => a.shows.length - b.shows.length || a.shows[0].time.localeCompare(b.shows[0].time));
+  el.innerHTML = html;
+}
 
-  $('#filters').hidden = false;
-  const res = $('#results');
-  if (!hits.length) {
-    res.innerHTML = `<p class="empty">Gerade läuft nichts von deiner Watchlist${ovOnly ? ' in OV/OmU' : ''}. 🎬</p>`;
+function filmsForWatchDot(i) {
+  const day = isoDay(dayDate(i));
+  const from = i === 0 ? nowIso() : '';
+  return state.programm.films.some((f) => f.onList && f.shows.some((s) => s.time.startsWith(day) && s.time >= from));
+}
+
+function renderCalendar() {
+  $('#dayTitle').textContent = dayLabel(state.day);
+  $('#daySub').textContent = longDate(dayDate(state.day));
+  $$('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.mode));
+  $$('.scope [data-scope]').forEach((b) => b.classList.toggle('on', b.dataset.scope === state.scope));
+  $('#ovChip').classList.toggle('on', state.ovOnly);
+  $('.scope [data-scope="watch"]').hidden = !state.watch;
+  renderDays();
+
+  const list = filmsFor(state.day);
+  const el = $('#calendarList');
+  if (!list.length) {
+    el.innerHTML = `<div class="empty"><b>${state.scope === 'watch' ? 'Nichts von deiner Watchlist' : 'Keine Vorstellungen'}</b>
+      ${state.scope === 'watch' ? 'An diesem Tag läuft keiner deiner Filme. Schau dir einen anderen Tag an oder „Alles in Berlin“.' : 'Für diesen Tag gibt es (noch) kein Programm.'}</div>`;
     return;
   }
-  res.innerHTML = `<p class="status">${hits.length} Filme von deiner Watchlist laufen:</p>` + hits.map(renderFilm).join('');
+  el.innerHTML = state.mode === 'film' ? renderByFilm(list) : renderByTime(list);
 }
 
-function toLocalIso(d) {
-  const z = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+function renderByFilm(list) {
+  list.sort((a, b) => (b.f.onList - a.f.onList) || a.shows[0].time.localeCompare(b.shows[0].time));
+  return `<div class="section-head">${list.length} Film${list.length > 1 ? 'e' : ''}<span class="count">${list.reduce((n, x) => n + x.shows.length, 0)} Vorstellungen</span></div>` +
+    list.map(({ f, shows }) => {
+      const max = 6;
+      const chips = shows.slice(0, max).map((s) => `<span class="time-chip ${isOv(s) ? 'ov' : ''}"><b>${s.time.slice(11, 16)}</b>${esc(short(s.cinema))}</span>`).join('');
+      const more = shows.length > max ? `<span class="time-chip more">+${shows.length - max}</span>` : '';
+      return `<button class="film-card" data-film="${esc(f.key)}">
+        ${posterHtml(f)}
+        <div class="info"><h3>${esc(f.title)}</h3>
+          <div class="meta">${[f.year, f.originalTitle && norm(f.originalTitle) !== norm(f.title) ? esc(f.originalTitle) : ''].filter(Boolean).join(' · ')}</div>
+          <div class="times">${chips}${more}</div></div></button>`;
+    }).join('');
 }
 
-const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const short = (c = '') => c.replace(/ Kino-Bar-Bistro| Filmtheater$|-Filmtheater| Kino$/i, '').trim();
 
-function renderShows(shows) {
+function renderByTime(list) {
+  const shows = list.flatMap(({ f, shows }) => shows.map((s) => ({ f, s }))).sort((a, b) => a.s.time.localeCompare(b.s.time));
+  const groups = [
+    ['soon', 'Gleich geht’s los', null, null],
+    ['morning', 'Vormittag', '00:00', '11:59'],
+    ['afternoon', 'Nachmittag', '12:00', '17:59'],
+    ['evening', 'Abend', '18:00', '21:59'],
+    ['night', 'Spät', '22:00', '23:59'],
+  ];
+  const soonLimit = (() => { const d = new Date(Date.now() + 90 * 60e3); return `${isoDay(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; })();
+  const isSoon = (x) => state.day === 0 && x.s.time <= soonLimit;
+  let html = '';
+  for (const [id, label, from, to] of groups) {
+    const items = id === 'soon' ? shows.filter(isSoon)
+      : shows.filter((x) => !isSoon(x) && x.s.time.slice(11, 16) >= from && x.s.time.slice(11, 16) <= to);
+    if (!items.length) continue;
+    html += `<div class="section-head ${id === 'soon' ? 'soon' : ''}">${label}${from ? `<span class="range">${from} – ${to}</span>` : ''}<span class="count">${items.length}</span></div>`;
+    html += items.map(({ f, s }) => `<div class="show-card ${id === 'soon' ? 'soon' : ''}">
+        <button data-film="${esc(f.key)}" aria-label="${esc(f.title)}">${posterHtml(f)}</button>
+        <div><div class="t">${s.time.slice(11, 16)}</div>
+          <div class="ft">${esc(f.title)}${versionTags(s)}</div>
+          <div class="cn">${esc(s.cinema)}</div>
+          ${s.ticket ? `<a class="ticket" href="${esc(s.ticket)}" target="_blank" rel="noopener">🎟 Tickets</a>` : ''}</div>
+        <button class="open" data-film="${esc(f.key)}" aria-label="Details">›</button></div>`).join('');
+  }
+  return html;
+}
+
+function renderFilms() {
+  const today = isoDay(new Date());
+  const from = nowIso();
+  const films = state.programm.films
+    .filter((f) => f.onList)
+    .map((f) => ({ f, shows: f.shows.filter((s) => s.time >= from && (!state.ovOnly || isOv(s))) }))
+    .filter((x) => x.shows.length)
+    .sort((a, b) => a.shows.length - b.shows.length);
+  $('#filmsSub').textContent = state.watch
+    ? `${films.length} Film${films.length === 1 ? '' : 'e'} von deiner Watchlist laufen`
+    : 'Gib im Profil deinen Letterboxd-Namen ein';
+  $('#filmGrid').innerHTML = films.length ? films.map(({ f, shows }) => {
+    const next = shows[0];
+    const dayOff = Math.round((new Date(next.time.slice(0, 10) + 'T12:00') - new Date(today + 'T12:00')) / 864e5);
+    const when = dayOff === 0 ? 'heute' : dayOff === 1 ? 'morgen' : new Date(next.time).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' });
+    const rare = shows.length <= 3 ? ' · selten!' : '';
+    return `<button class="grid-item" data-film="${esc(f.key)}">${posterHtml(f, '', false)}
+      <div class="gt">${esc(f.title)}</div><div class="gs">ab ${when}${rare}</div></button>`;
+  }).join('') : `<div class="empty" style="grid-column:1/-1"><b>Gerade nichts</b>Keiner deiner Filme läuft in den nächsten Tagen.</div>`;
+}
+
+function renderProfile() {
+  $('#profileName').textContent = state.user || 'Gast';
+  $('#profileSub').textContent = state.watch ? `${state.watch.count} Filme auf der Watchlist` : 'Noch keine Watchlist verbunden';
+  $('#profileUser').value = state.user;
+  const p = state.programm;
+  const cinemas = new Set(p.films.flatMap((f) => f.shows.map((s) => s.cinema))).size;
+  $('#dataInfo').textContent = `Programm-Stand ${new Date(p.updated).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} · ${cinemas} Kinos · Quellen: yorck.de, indiekino.de · Angaben ohne Gewähr`;
+}
+
+// ---------- Film-Detail ----------
+function openFilm(key, push = true) {
+  const f = state.programm.films.find((x) => x.key === key);
+  if (!f) return;
+  const from = nowIso();
+  const shows = f.shows.filter((s) => s.time >= from && (!state.ovOnly || isOv(s)));
   const byDay = {};
-  for (const s of shows) (byDay[s.time.slice(0, 10)] ||= []).push(s);
-  return Object.entries(byDay).map(([day, list]) => `
-      <div class="day"><div class="day-name">${dayName(day)}</div>
-      ${list.map((s) => `<div class="show">
-          <span class="time">${s.time.slice(11, 16)}</span>
-          <span class="cinema">${esc(s.cinema)}</span>
-          ${s.versions.map((v) => `<span class="tag ${/^o/i.test(v) ? 'ov' : ''}">${esc(v)}</span>`).join('')}
-          ${s.ticket ? `<a href="${esc(s.ticket)}" target="_blank" rel="noopener">Tickets</a>` : ''}
-        </div>`).join('')}
-      </div>`).join('');
+  for (const s of shows) ((byDay[s.time.slice(0, 10)] ||= {})[s.cinema] ||= []).push(s);
+  const today = isoDay(new Date());
+  const dayName = (d) => {
+    const off = Math.round((new Date(d + 'T12:00') - new Date(today + 'T12:00')) / 864e5);
+    const base = new Date(d + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    return off === 0 ? 'Heute, ' + base.split(', ')[1] : off === 1 ? 'Morgen, ' + base.split(', ')[1] : base;
+  };
+  const meta = [f.year, f.originalTitle && norm(f.originalTitle) !== norm(f.title) ? esc(f.originalTitle) : '', `${shows.length} Vorstellung${shows.length === 1 ? '' : 'en'}`].filter(Boolean).join(' · ');
+  $('#sheetBody').innerHTML = `
+    <div class="hero"><div class="bg" style="background-image:url('${esc(f.still || f.img || '')}')"></div></div>
+    <div class="detail-head">${posterHtml(f)}<div><h2 id="sheetTitle">${esc(f.title)}</h2><div class="meta">${meta}</div></div></div>
+    <div class="detail-links">
+      ${f.onList ? '<a>★ Auf deiner Watchlist</a>' : ''}
+      ${f.lb ? `<a href="https://letterboxd.com/film/${esc(f.lb)}/" target="_blank" rel="noopener">Letterboxd ↗</a>` : ''}
+      ${f.link ? `<a href="${esc(f.link)}" target="_blank" rel="noopener">Infos zum Film ↗</a>` : ''}
+    </div>
+    <div class="detail-days">${Object.entries(byDay).map(([d, cins]) => `
+      <div class="detail-day"><h4>${dayName(d)}</h4>
+        ${Object.entries(cins).map(([c, list]) => `<div class="cinema-row"><div class="cn">${esc(c)}</div>
+          <div class="times">${list.map((s) => `<a class="time-chip ${isOv(s) ? 'ov' : ''}" href="${esc(s.ticket || '#')}" target="_blank" rel="noopener"><b>${s.time.slice(11, 16)}</b>${s.versions.filter((v) => !OV.test(v)).join(' ') || (isOv(s) ? s.versions.join(' ') : 'Tickets')}</a>`).join('')}</div></div>`).join('')}
+      </div>`).join('') || '<p class="muted">Keine kommenden Vorstellungen.</p>'}</div>`;
+  $('#sheet').hidden = false;
+  document.body.style.overflow = 'hidden';
+  if (push) history.pushState({ film: key }, '', '#film=' + encodeURIComponent(key));
 }
 
-const PREVIEW = 4;
-function renderFilm({ film, shows }) {
-  const orig = film.originalTitle && norm(film.originalTitle) !== norm(film.title) ? ` · ${esc(film.originalTitle)}` : '';
-  const cinemas = new Set(shows.map((s) => s.cinema)).size;
-  const rest = shows.slice(PREVIEW);
-  return `<article class="film">
-    <h2>${esc(film.title)}</h2>
-    <div class="meta">${film.year || ''}${orig} · ${shows.length} Vorstellung${shows.length > 1 ? 'en' : ''} in ${cinemas} Kino${cinemas > 1 ? 's' : ''}</div>
-    ${renderShows(shows.slice(0, PREVIEW))}
-    ${rest.length ? `<details class="more"><summary>${rest.length} weitere Vorstellungen</summary>${renderShows(rest)}</details>` : ''}
-  </article>`;
+function closeFilm(fromPop = false) {
+  if ($('#sheet').hidden) return;
+  $('#sheet').hidden = true;
+  document.body.style.overflow = '';
+  if (!fromPop && location.hash.startsWith('#film=')) history.back();
 }
 
-function dayName(iso) {
-  const d = new Date(iso + 'T12:00');
-  const today = new Date(); today.setHours(12, 0, 0, 0);
-  const diff = Math.round((d - today) / 864e5);
-  if (diff === 0) return 'Heute';
-  if (diff === 1) return 'Morgen';
-  return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'numeric' });
+// ---------- Navigation ----------
+function show(view) {
+  state.view = view;
+  for (const v of ['calendar', 'films', 'profile']) $('#view-' + v).hidden = v !== view;
+  $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+  render();
+  window.scrollTo(0, 0);
 }
+
+function render() {
+  if (state.view === 'calendar') renderCalendar();
+  if (state.view === 'films') renderFilms();
+  if (state.view === 'profile') renderProfile();
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2500);
+}
+
+function startApp() {
+  $('#welcome').hidden = true;
+  $('#app').hidden = false;
+  if (!state.watch) state.scope = 'all';
+  markWatchlist();
+  show('calendar');
+  const m = location.hash.match(/^#film=(.+)$/);
+  if (m) openFilm(decodeURIComponent(m[1]), false);
+}
+
+// ---------- Ereignisse ----------
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-film],[data-day],[data-mode],[data-scope],[data-view],[data-close],#ovChip');
+  if (!t) return;
+  if (t.dataset.close !== undefined) return closeFilm();
+  if (t.dataset.film) return openFilm(t.dataset.film);
+  if (t.dataset.day) { state.day = +t.dataset.day; renderCalendar(); return; }
+  if (t.dataset.mode) { state.mode = t.dataset.mode; store.set('mode', state.mode); renderCalendar(); return; }
+  if (t.dataset.scope) { state.scope = t.dataset.scope; store.set('scope', state.scope); renderCalendar(); return; }
+  if (t.dataset.view) return show(t.dataset.view);
+  if (t.id === 'ovChip') { state.ovOnly = !state.ovOnly; store.set('ovOnly', state.ovOnly ? '1' : ''); render(); }
+});
+window.addEventListener('popstate', () => { if (!location.hash.startsWith('#film=')) closeFilm(true); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFilm(); });
+
+$('#welcomeForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const ok = await login($('#welcomeUser').value, $('#welcomeMsg'), $('#welcomeForm button'));
+  if (ok) { state.scope = 'watch'; store.set('scope', 'watch'); startApp(); }
+});
+$('#skipWelcome').addEventListener('click', () => { store.set('skipped', '1'); startApp(); });
+$('#profileForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const ok = await login($('#profileUser').value, $('#profileMsg'), $('#profileForm button'));
+  if (ok) { state.scope = 'watch'; markWatchlist(); toast('Watchlist geladen'); renderProfile(); }
+});
+$('#shareBtn').addEventListener('click', async () => {
+  const url = location.origin + location.pathname;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Watchlist im Kino', text: 'Schau, was von deiner Letterboxd-Watchlist in Berlin läuft:', url });
+    else { await navigator.clipboard.writeText(url); toast('Link kopiert'); }
+  } catch {}
+});
 
 // ---------- Start ----------
-$('#userForm').addEventListener('submit', (e) => { e.preventDefault(); loadUser($('#user').value); });
-$('#file').addEventListener('change', (e) => e.target.files[0] && loadFile(e.target.files[0]));
-$('#ovOnly').addEventListener('change', () => { store.set('ovOnly', $('#ovOnly').checked ? '1' : ''); render(); });
-$('#when').addEventListener('change', () => { store.set('when', $('#when').value); render(); });
-
-$('#ovOnly').checked = store.get('ovOnly') === '1';
-if (store.get('when')) $('#when').value = store.get('when');
-loadProgramm().catch(() => status('Programm konnte nicht geladen werden.', true));
-
-const params = new URLSearchParams(location.search);
-const startUser = params.get('u') || store.get('user');
-if (startUser) loadUser(startUser);
-else if (store.get('csvWatchlist')) {
-  try { watchlist = JSON.parse(store.get('csvWatchlist')); status(`${watchlist.length} Filme aus deiner hochgeladenen Datei.`); render(); } catch {}
-}
+(async function init() {
+  try { await loadProgramm(); } catch {
+    document.body.innerHTML = '<p class="empty">Das Programm konnte nicht geladen werden. Bitte später nochmal versuchen.</p>';
+    return;
+  }
+  const urlUser = new URLSearchParams(location.search).get('u');
+  if (urlUser && cleanUser(urlUser) !== state.user) {
+    $('#welcome').hidden = false;
+    $('#welcomeUser').value = cleanUser(urlUser);
+    if (await login(urlUser, $('#welcomeMsg'))) return startApp();
+    return;
+  }
+  if (state.user) {
+    const cached = store.get('watch:' + state.user);
+    if (cached) { try { setWatch(JSON.parse(cached)); } catch {} }
+    startApp();
+    // im Hintergrund auffrischen
+    fetchWatchlist(state.user).then((w) => {
+      setWatch(w); store.set('watch:' + state.user, JSON.stringify(w)); markWatchlist(); render();
+    }).catch(() => {});
+    return;
+  }
+  if (store.get('skipped')) return startApp();
+  $('#welcome').hidden = false;
+})();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
