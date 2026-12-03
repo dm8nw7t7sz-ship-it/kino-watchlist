@@ -50,3 +50,5 @@ select { padding: 6px; border-radius: 6px; background: var(--card); color: var(-
 .show a { font-size: .85rem; white-space: nowrap; }
 .empty { color: var(--muted); text-align: center; padding: 30px 0; }
 footer { color: var(--muted); font-size: .8rem; padding: 24px 0 32px; }
+.more { margin-top: 8px; }
+.more summary { cursor: pointer; color: var(--accent2); font-size: .9rem; }

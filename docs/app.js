@@ -125,7 +125,8 @@ async function render() {
       (!ovOnly || s.versions.some((v) => /^(OV|OmU|OmeU|OmdU|OmenglU)$/i.test(v))));
     if (shows.length) hits.push({ film, item, shows });
   }
-  hits.sort((a, b) => a.shows[0].time.localeCompare(b.shows[0].time));
+  // seltene Vorstellungen (Klassiker, Einzeltermine) zuerst, große Neustarts ans Ende
+  hits.sort((a, b) => a.shows.length - b.shows.length || a.shows[0].time.localeCompare(b.shows[0].time));
 
   $('#filters').hidden = false;
   const res = $('#results');
@@ -143,14 +144,10 @@ function toLocalIso(d) {
 
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function renderFilm({ film, shows }) {
+function renderShows(shows) {
   const byDay = {};
   for (const s of shows) (byDay[s.time.slice(0, 10)] ||= []).push(s);
-  const orig = film.originalTitle && norm(film.originalTitle) !== norm(film.title) ? ` · ${esc(film.originalTitle)}` : '';
-  return `<article class="film">
-    <h2>${esc(film.title)}</h2>
-    <div class="meta">${film.year || ''}${orig} · ${shows.length} Vorstellung${shows.length > 1 ? 'en' : ''}</div>
-    ${Object.entries(byDay).map(([day, list]) => `
+  return Object.entries(byDay).map(([day, list]) => `
       <div class="day"><div class="day-name">${dayName(day)}</div>
       ${list.map((s) => `<div class="show">
           <span class="time">${s.time.slice(11, 16)}</span>
@@ -158,7 +155,19 @@ function renderFilm({ film, shows }) {
           ${s.versions.map((v) => `<span class="tag ${/^o/i.test(v) ? 'ov' : ''}">${esc(v)}</span>`).join('')}
           ${s.ticket ? `<a href="${esc(s.ticket)}" target="_blank" rel="noopener">Tickets</a>` : ''}
         </div>`).join('')}
-      </div>`).join('')}
+      </div>`).join('');
+}
+
+const PREVIEW = 4;
+function renderFilm({ film, shows }) {
+  const orig = film.originalTitle && norm(film.originalTitle) !== norm(film.title) ? ` · ${esc(film.originalTitle)}` : '';
+  const cinemas = new Set(shows.map((s) => s.cinema)).size;
+  const rest = shows.slice(PREVIEW);
+  return `<article class="film">
+    <h2>${esc(film.title)}</h2>
+    <div class="meta">${film.year || ''}${orig} · ${shows.length} Vorstellung${shows.length > 1 ? 'en' : ''} in ${cinemas} Kino${cinemas > 1 ? 's' : ''}</div>
+    ${renderShows(shows.slice(0, PREVIEW))}
+    ${rest.length ? `<details class="more"><summary>${rest.length} weitere Vorstellungen</summary>${renderShows(rest)}</details>` : ''}
   </article>`;
 }
 
