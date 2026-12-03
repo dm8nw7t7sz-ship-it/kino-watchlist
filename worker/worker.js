@@ -1,10 +1,10 @@
 // Cloudflare Worker: holt eine öffentliche Letterboxd-Watchlist und gibt sie als JSON zurück.
 // Aufruf: https://<worker>.workers.dev/watchlist?u=<letterboxd-name>
-// Ergebnisse werden 3 Stunden zwischengespeichert, damit Letterboxd nicht unnötig oft gefragt wird.
+// Ergebnisse werden 20 Minuten zwischengespeichert, damit Letterboxd nicht unnötig oft gefragt wird.
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36';
 const MAX_PAGES = 40; // 28 Filme pro Seite -> bis ~1100 Filme
-const CACHE_SECONDS = 3 * 3600;
+const CACHE_SECONDS = 20 * 60;
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
