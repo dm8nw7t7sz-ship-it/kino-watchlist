@@ -8,16 +8,17 @@
   <meta name="theme-color" content="#0e0d0c">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
+  <div id="splash" class="splash" aria-hidden="true"><img src="icon.svg" alt=""><div>Watchlist im Kino</div></div>
   <!-- Willkommen / Name eingeben -->
   <section id="welcome" class="welcome" hidden>
     <div class="welcome-inner">
-      <div class="logo" aria-hidden="true"><span></span><span></span><span></span></div>
+      <img class="logo" src="icon.svg" alt="" aria-hidden="true">
       <h1>Watchlist im Kino</h1>
       <p class="lead">Sieh auf einen Blick, welche Filme deiner Letterboxd-Watchlist gerade in Berlin laufen.</p>
       <form id="welcomeForm" class="name-form">
@@ -92,6 +93,10 @@
         <button class="btn-secondary" id="shareBtn" type="button">Link teilen</button>
       </div>
       <div class="card">
+        <label>Farben der Kinos</label>
+        <div class="legend" id="chainLegend"></div>
+      </div>
+      <div class="card">
         <label>Aufs Handy holen</label>
         <p class="muted">iPhone: Teilen-Symbol → „Zum Home-Bildschirm“. Android: Menü → „App installieren“.</p>
       </div>
@@ -116,6 +121,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="app.js?v=7" defer></script>
+  <script src="app.js?v=8" defer></script>
 </body>
 </html>

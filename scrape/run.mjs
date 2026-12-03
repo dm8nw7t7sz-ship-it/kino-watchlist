@@ -54,7 +54,7 @@ async function yorck(cache) {
       title: f.title, originalTitle: d.originalTitle, year: d.year, tmdb: d.tmdb, poster: d.poster,
       link: 'https://www.yorck.de/de/filme/' + f.slug,
       shows: f.sessions.map((s) => ({
-        cinema: s.cinema, time: s.time.slice(0, 16), versions: s.versions,
+        cinema: s.cinema, chain: 'yorck', time: s.time.slice(0, 16), versions: s.versions,
         ticket: 'https://www.yorck.de/de/filme/' + f.slug,
       })),
     });
@@ -78,7 +78,7 @@ async function indiekino(cache) {
     cinemas++;
     for (const s of c.shows) {
       if (!byFilm.has(s.filmPath)) byFilm.set(s.filmPath, { title: s.title, shows: [] });
-      byFilm.get(s.filmPath).shows.push({ cinema: c.name, time: s.time, versions: s.versions, ticket: s.ticket });
+      byFilm.get(s.filmPath).shows.push({ cinema: c.name, chain: 'indie', time: s.time, versions: s.versions, ticket: s.ticket });
     }
   }
   const out = [];
@@ -110,6 +110,11 @@ const BERLIN_DE = {
   38567: 'Kino Arsenal im Silent Green Kulturquartier', // gleicher Name wie bei Indiekino -> doppelte fallen raus
 };
 
+// Farbmarke in der App: Kette oder Indie
+const chainOf = (c) => /cinestar|kulturbrauerei/i.test(c) ? 'cinestar' : /^uci/i.test(c) ? 'uci'
+  : /cinemaxx/i.test(c) ? 'cinemaxx' : /cineplex/i.test(c) ? 'cineplex'
+  : /zoo palast|astra|cinemotion|spreehöfe/i.test(c) ? 'other' : 'indie';
+
 async function berlinde(cache) {
   const base = 'https://www.berlin.de/kino/_bin';
   const byFilm = new Map();
@@ -122,7 +127,7 @@ async function berlinde(cache) {
     if (shows.length) cinemas++;
     for (const s of shows) {
       if (!byFilm.has(s.id)) byFilm.set(s.id, { title: s.title, shows: [] });
-      byFilm.get(s.id).shows.push({ cinema, time: s.time, versions: s.versions, ticket: `https://www.berlin.de/kino/_bin/kinodetail.php/${nr}` });
+      byFilm.get(s.id).shows.push({ cinema, chain: chainOf(cinema), time: s.time, versions: s.versions, ticket: `https://www.berlin.de/kino/_bin/kinodetail.php/${nr}` });
     }
   }
   const out = [];

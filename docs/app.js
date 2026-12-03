@@ -136,6 +136,14 @@ function posterHtml(f, cls = '', showBadge = true) {
     : ''}<div class="ph">${esc(f.title)}</div>${badge}</div>`;
 }
 
+// Farbmarken: eine Farbe pro Kette, alle Indie-Kinos zusammen
+const CHAINS = {
+  yorck: 'Yorck', indie: 'Indie-Kinos', cinestar: 'CineStar', uci: 'UCI',
+  cinemaxx: 'CinemaxX', cineplex: 'Cineplex', other: 'Weitere',
+};
+const chainOf = (s) => CHAINS[s.chain] ? s.chain : 'indie';
+const dot = (s) => `<i class="cd c-${chainOf(s)}" title="${CHAINS[chainOf(s)]}"></i>`;
+
 function isOv(s) { return s.versions.some((v) => OV.test(v)); }
 function versionTags(s) { return s.versions.map((v) => `<span class="tag ${OV.test(v) ? 'ov' : ''}">${esc(v)}</span>`).join(''); }
 
@@ -174,7 +182,65 @@ function renderCalendar() {
       ${state.scope === 'watch' ? 'An diesem Tag läuft keiner deiner Filme. Schau dir einen anderen Tag an oder „Alles in Berlin“.' : 'Für diesen Tag gibt es (noch) kein Programm.'}</div>`;
     return;
   }
-  el.innerHTML = state.mode === 'film' ? renderByFilm(list) : renderByTime(list);
+  el.innerHTML = nextUpHtml() + (state.mode === 'film' ? renderByFilm(list) : renderByTime(list));
+}
+
+// Große Karte oben: dein nächster Watchlist-Film mit Countdown
+function nextUp() {
+  if (!state.watch) return null;
+  const from = nowIso();
+  let best = null;
+  for (const f of state.programm.films) {
+    if (!f.onList) continue;
+    const s = f.shows.find((x) => x.time >= from && (!state.ovOnly || isOv(x)));
+    if (s && (!best || s.time < best.s.time)) best = { f, s };
+  }
+  return best;
+}
+
+function countdown(time) {
+  const min = Math.round((new Date(time) - Date.now()) / 60e3);
+  if (min < 1) return 'jetzt';
+  if (min < 60) return `in ${min} Min.`;
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return `in ${h} Std.${m ? ` ${m} Min.` : ''}`;
+  const d = Math.round((new Date(time.slice(0, 10) + 'T12:00') - new Date(isoDay(new Date()) + 'T12:00')) / 864e5);
+  return d === 1 ? 'morgen' : `in ${d} Tagen`;
+}
+
+function nextUpHtml() {
+  if (state.day !== 0) return '';
+  const n = nextUp();
+  if (!n) return '';
+  const { f, s } = n;
+  const d = Math.round((new Date(s.time.slice(0, 10) + 'T12:00') - new Date(isoDay(new Date()) + 'T12:00')) / 864e5);
+  const label = d === 0 ? (s.time.slice(11) >= '17:00' ? 'Heute Abend' : 'Heute') : d === 1 ? 'Morgen'
+    : new Date(s.time).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  return `<div class="next-up" data-film="${esc(f.key)}" role="button" tabindex="0">
+    <div class="nu-bg" style="background-image:url('${esc(f.still || f.img || '')}')"></div>
+    ${posterHtml(f, '', false)}
+    <div class="nu-info">
+      <div class="nu-eyebrow">Dein nächster Film · ${esc(label)}</div>
+      <div class="nu-title">${esc(f.title)}</div>
+      <div class="nu-when"><b>${s.time.slice(11, 16)}</b> ${dot(s)}${esc(short(s.cinema))}${versionTags(s)}</div>
+      <div class="nu-count" data-time="${s.time}">${countdown(s.time)}</div>
+      ${s.ticket ? `<a class="ticket" href="${esc(s.ticket)}" target="_blank" rel="noopener">🎟 Tickets</a>` : ''}
+    </div></div>`;
+}
+setInterval(() => $$('.nu-count').forEach((el) => (el.textContent = countdown(el.dataset.time))), 30e3);
+
+// Tag wechseln: Liste gleitet seitlich, Tagesleiste scrollt mit
+function setDay(n) {
+  n = Math.max(0, Math.min(DAYS - 1, n));
+  if (n === state.day) return;
+  const dir = n > state.day ? 'from-right' : 'from-left';
+  state.day = n;
+  renderCalendar();
+  const el = $('#calendarList');
+  el.classList.remove('from-right', 'from-left');
+  void el.offsetWidth;
+  el.classList.add(dir);
+  $('#days .day.on')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
 }
 
 function renderByFilm(list) {
@@ -182,7 +248,7 @@ function renderByFilm(list) {
   return `<div class="section-head">${list.length} Film${list.length > 1 ? 'e' : ''}<span class="count">${list.reduce((n, x) => n + x.shows.length, 0)} Vorstellungen</span></div>` +
     list.map(({ f, shows }) => {
       const max = 6;
-      const chips = shows.slice(0, max).map((s) => `<span class="time-chip ${isOv(s) ? 'ov' : ''}"><b>${s.time.slice(11, 16)}</b>${esc(short(s.cinema))}</span>`).join('');
+      const chips = shows.slice(0, max).map((s) => `<span class="time-chip ${isOv(s) ? 'ov' : ''}"><b>${s.time.slice(11, 16)}</b><span class="cc">${dot(s)}${esc(short(s.cinema))}</span></span>`).join('');
       const more = shows.length > max ? `<span class="time-chip more">+${shows.length - max}</span>` : '';
       return `<button class="film-card" data-film="${esc(f.key)}">
         ${posterHtml(f)}
@@ -215,7 +281,7 @@ function renderByTime(list) {
         <button data-film="${esc(f.key)}" aria-label="${esc(f.title)}">${posterHtml(f)}</button>
         <div><div class="t">${s.time.slice(11, 16)}</div>
           <div class="ft">${esc(f.title)}${versionTags(s)}</div>
-          <div class="cn">${esc(s.cinema)}</div>
+          <div class="cn">${dot(s)}${esc(s.cinema)}</div>
           ${s.ticket ? `<a class="ticket" href="${esc(s.ticket)}" target="_blank" rel="noopener">🎟 Tickets</a>` : ''}</div>
         <button class="open" data-film="${esc(f.key)}" aria-label="Details">›</button></div>`).join('');
   }
@@ -263,6 +329,7 @@ function renderProfile() {
   $('#profileName').textContent = state.user || 'Gast';
   $('#profileSub').textContent = state.watch ? `${state.watch.count} Filme auf der Watchlist` : 'Noch keine Watchlist verbunden';
   $('#profileUser').value = state.user;
+  $('#chainLegend').innerHTML = Object.entries(CHAINS).map(([k, n]) => `<span><i class="cd c-${k}"></i>${n}</span>`).join('');
   const p = state.programm;
   const cinemas = new Set(p.films.flatMap((f) => f.shows.map((s) => s.cinema))).size;
   $('#dataInfo').textContent = `Programm-Stand ${new Date(p.updated).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} · ${cinemas} Kinos · Quellen: yorck.de, indiekino.de, berlin.de · Angaben ohne Gewähr`;
@@ -293,10 +360,11 @@ function openFilm(key, push = true) {
     </div>
     <div class="detail-days">${Object.entries(byDay).map(([d, cins]) => `
       <div class="detail-day"><h4>${dayName(d)}</h4>
-        ${Object.entries(cins).map(([c, list]) => `<div class="cinema-row"><div class="cn">${esc(c)}</div>
+        ${Object.entries(cins).map(([c, list]) => `<div class="cinema-row"><div class="cn">${dot(list[0])}${esc(c)}</div>
           <div class="times">${list.map((s) => `<a class="time-chip ${isOv(s) ? 'ov' : ''}" href="${esc(s.ticket || '#')}" target="_blank" rel="noopener"><b>${s.time.slice(11, 16)}</b>${s.versions.filter((v) => !OV.test(v)).join(' ') || (isOv(s) ? s.versions.join(' ') : 'Tickets')}</a>`).join('')}</div></div>`).join('')}
       </div>`).join('') || '<p class="muted">Keine kommenden Vorstellungen.</p>'}</div>`;
   $('#sheet').hidden = false;
+  $('.sheet-panel').scrollTop = 0;
   document.body.style.overflow = 'hidden';
   if (push) history.pushState({ film: key }, '', '#film=' + encodeURIComponent(key));
 }
@@ -344,14 +412,32 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-film],[data-day],[data-mode],[data-scope],[data-view],[data-close],#ovChip');
   if (!t) return;
   if (t.dataset.close !== undefined) return closeFilm();
-  if (t.dataset.film) return openFilm(t.dataset.film);
-  if (t.dataset.day) { state.day = +t.dataset.day; renderCalendar(); return; }
+  if (t.dataset.film) { if (e.target.closest('a.ticket')) return; return openFilm(t.dataset.film); }
+  if (t.dataset.day) { setDay(+t.dataset.day); return; }
   if (t.dataset.mode) { state.mode = t.dataset.mode; store.set('mode', state.mode); renderCalendar(); return; }
   if (t.dataset.scope) { state.scope = t.dataset.scope; store.set('scope', state.scope); renderCalendar(); return; }
   if (t.dataset.view) return show(t.dataset.view);
   if (t.id === 'ovChip') { state.ovOnly = !state.ovOnly; store.set('ovOnly', state.ovOnly ? '1' : ''); render(); }
 });
+// Wischen im Kalender: nach links = nächster Tag, nach rechts = Tag davor
+let touch = null;
+$('#calendarList').addEventListener('touchstart', (e) => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY }; }, { passive: true });
+$('#calendarList').addEventListener('touchend', (e) => {
+  if (!touch) return;
+  const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+  touch = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) setDay(state.day + (dx < 0 ? 1 : -1));
+}, { passive: true });
+
 window.addEventListener('popstate', () => { if (!location.hash.startsWith('#film=')) closeFilm(true); });
+// Großes Bild im Film-Detail wandert beim Scrollen mit und wird unscharf
+$('.sheet-panel').addEventListener('scroll', (e) => {
+  const bg = $('.hero .bg', e.target);
+  if (!bg) return;
+  const y = e.target.scrollTop;
+  bg.style.transform = `translateY(${y * 0.45}px) scale(${1.05 + y / 1500})`;
+  bg.style.filter = `blur(${Math.min(y / 10, 18)}px) brightness(${Math.max(0.8 - y / 600, 0.4)})`;
+}, { passive: true });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFilm(); });
 
 $('#welcomeForm').addEventListener('submit', async (e) => {
@@ -379,6 +465,8 @@ $('#shareBtn').addEventListener('click', async () => {
     document.body.innerHTML = '<p class="empty">Das Programm konnte nicht geladen werden. Bitte später nochmal versuchen.</p>';
     return;
   }
+  const splash = $('#splash');
+  if (splash) { splash.classList.add('gone'); setTimeout(() => (splash.hidden = true), 600); }
   const urlUser = new URLSearchParams(location.search).get('u');
   if (urlUser && cleanUser(urlUser) !== state.user) {
     $('#welcome').hidden = false;

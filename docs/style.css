@@ -29,11 +29,7 @@ a { color: inherit; }
 .welcome-inner { width: 100%; max-width: 420px; text-align: center; }
 .welcome h1 { font-size: 2rem; letter-spacing: -.02em; margin: 18px 0 8px; }
 .lead { color: var(--muted); margin: 0 0 28px; }
-.logo { display: inline-flex; }
-.logo span { width: 34px; height: 34px; border-radius: 50%; margin: 0 -6px; mix-blend-mode: screen; }
-.logo span:nth-child(1) { background: #ff3b47; }
-.logo span:nth-child(2) { background: #ffc145; }
-.logo span:nth-child(3) { background: #7cc7c0; }
+.logo { width: 76px; height: 76px; border-radius: 18px; box-shadow: 0 12px 40px rgba(255,59,71,.35); }
 .name-form { text-align: left; }
 .name-form label { display: block; font-weight: 600; margin-bottom: 8px; }
 .name-row {
@@ -201,10 +197,14 @@ a { color: inherit; }
   position: sticky; top: 10px; float: right; margin: 10px 12px 0 0; z-index: 2; width: 34px; height: 34px;
   border-radius: 50%; background: rgba(30,27,25,.85); color: var(--text); font-size: 15px;
 }
-.hero { position: relative; height: 210px; overflow: hidden; }
-.hero .bg { position: absolute; inset: -20px; background-size: cover; background-position: center; filter: blur(22px) brightness(.5); transform: scale(1.1); }
-.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 30%, var(--bg)); }
-.detail-head { display: flex; gap: 16px; padding: 0 16px; margin-top: -120px; position: relative; z-index: 1; align-items: flex-end; }
+.hero { position: relative; height: 300px; overflow: hidden; border-radius: 22px 22px 0 0; margin-top: -44px; }
+.hero .bg {
+  position: absolute; inset: 0; background-size: cover; background-position: center 25%;
+  filter: brightness(.8); transform: scale(1.05); will-change: transform, filter; animation: heroIn .6s ease-out;
+}
+@keyframes heroIn { from { transform: scale(1.18); filter: brightness(.3) blur(8px); } }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(14,13,12,.1) 20%, transparent 45%, var(--bg)); }
+.detail-head { display: flex; gap: 16px; padding: 0 16px; margin-top: -96px; position: relative; z-index: 1; align-items: flex-end; }
 .detail-head .poster { width: 112px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 .detail-head h2 { margin: 0 0 4px; font-size: 1.5rem; line-height: 1.15; letter-spacing: -.01em; }
 .detail-head .meta { color: var(--muted); font-size: .9rem; }
@@ -238,3 +238,48 @@ a { color: inherit; }
   .film-card:active, .grid-item:active, .day:active, .chip:active, .btn-primary:active, .tabbar button:active { transform: scale(.97); }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+
+/* Farbmarken der Kinoketten */
+.cd { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; flex-shrink: 0; background: var(--c, #888); }
+.c-yorck { --c: #f2c14e; } .c-indie { --c: #b48cff; } .c-cinestar { --c: #4d8dff; } .c-uci { --c: #3ecf8e; }
+.c-cinemaxx { --c: #ff6fb1; } .c-cineplex { --c: #ff9f43; } .c-other { --c: #9aa0a6; }
+.time-chip .cc { display: inline-flex; align-items: center; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: .9rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; }
+
+/* Dein nächster Film */
+.next-up {
+  position: relative; overflow: hidden; display: flex; gap: 14px; padding: 16px; margin: 4px 0 8px;
+  border-radius: 22px; border: 1px solid rgba(255,59,71,.35); cursor: pointer;
+  background: linear-gradient(135deg, #3a1015, #160d0e); box-shadow: 0 14px 40px rgba(255,59,71,.12);
+}
+.nu-bg { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(26px) brightness(.35) saturate(1.3); opacity: .9; }
+.next-up > * { position: relative; }
+.next-up .poster { width: 92px; align-self: flex-start; box-shadow: 0 10px 24px rgba(0,0,0,.5); }
+.nu-info { flex: 1; min-width: 0; }
+.nu-eyebrow { color: #ff8a92; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.nu-title { font-size: 1.3rem; font-weight: 800; line-height: 1.2; margin: 4px 0 6px; letter-spacing: -.01em; }
+.nu-when { color: var(--text); font-size: .92rem; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.nu-when b { font-size: 1.05rem; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.nu-count { display: inline-block; margin-top: 8px; font-weight: 800; color: var(--accent); font-size: 1.05rem; }
+.next-up .ticket { margin-left: 8px; background: var(--accent); color: #fff; }
+
+/* Startbild */
+.splash {
+  position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: 14px;
+  font-weight: 700; color: var(--muted); transition: opacity .5s ease;
+}
+.splash img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 16px 50px rgba(255,59,71,.4); }
+.splash.gone { opacity: 0; pointer-events: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .splash img { animation: pop .7s cubic-bezier(.2,.9,.3,1.3); }
+  #calendarList.from-right { animation: fromRight .28s ease-out; }
+  #calendarList.from-left { animation: fromLeft .28s ease-out; }
+  .next-up { animation: rise .45s ease-out both; }
+  .nu-count { animation: pulse 2.4s ease-in-out infinite; }
+}
+@keyframes pop { from { transform: scale(.6) rotate(-8deg); opacity: 0; } }
+@keyframes fromRight { from { transform: translateX(40px); opacity: 0; } }
+@keyframes fromLeft { from { transform: translateX(-40px); opacity: 0; } }
+@keyframes pulse { 50% { opacity: .65; } }
