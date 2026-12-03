@@ -197,7 +197,7 @@ a { color: inherit; }
   position: sticky; top: 10px; float: right; margin: 10px 12px 0 0; z-index: 2; width: 34px; height: 34px;
   border-radius: 50%; background: rgba(30,27,25,.85); color: var(--text); font-size: 15px;
 }
-.hero { position: relative; height: 300px; overflow: hidden; border-radius: 22px 22px 0 0; margin-top: -44px; }
+.hero { position: relative; height: 300px; clip-path: inset(0 round 22px 22px 0 0); margin-top: -44px; }
 .hero .bg {
   position: absolute; inset: 0; background-size: cover; background-position: center 25%;
   filter: brightness(.8); transform: scale(1.05); will-change: transform, filter; animation: heroIn .6s ease-out;
