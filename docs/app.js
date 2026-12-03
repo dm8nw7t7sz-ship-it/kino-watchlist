@@ -1,4 +1,4 @@
-// Watchlist im Kino – läuft komplett im Browser.
+// Cinematch – läuft komplett im Browser.
 // Mini-Server (Cloudflare Worker), der Watchlists live von Letterboxd holt. Leer = nur vorbereitete Dateien.
 const API = 'https://kino-watchlist.n466zkvv72.workers.dev';
 
@@ -454,7 +454,7 @@ $('#profileForm').addEventListener('submit', async (e) => {
 $('#shareBtn').addEventListener('click', async () => {
   const url = location.origin + location.pathname;
   try {
-    if (navigator.share) await navigator.share({ title: 'Watchlist im Kino', text: 'Schau, was von deiner Letterboxd-Watchlist in Berlin läuft:', url });
+    if (navigator.share) await navigator.share({ title: 'Cinematch', text: 'Schau, was von deiner Letterboxd-Watchlist in Berlin läuft:', url });
     else { await navigator.clipboard.writeText(url); toast('Link kopiert'); }
   } catch {}
 });

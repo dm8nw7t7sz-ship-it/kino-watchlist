@@ -1,6 +1,6 @@
 {
-  "name": "Watchlist im Kino",
-  "short_name": "Kino",
+  "name": "Cinematch",
+  "short_name": "Cinematch",
   "description": "Welche Filme deiner Letterboxd-Watchlist laufen gerade in Berlin?",
   "start_url": "./",
   "scope": "./",

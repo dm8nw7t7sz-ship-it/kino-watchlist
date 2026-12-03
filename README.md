@@ -1,4 +1,4 @@
-# Watchlist im Kino (Berlin)
+# Cinematch (Berlin)
 
 Zeigt, welche Filme deiner Letterboxd-Watchlist gerade in Berliner Kinos laufen: Yorck, die kleinen Kinos von Indiekino und die großen Ketten (CineStar, UCI, CinemaxX, Cineplex, Zoo Palast) über berlin.de/kino.
 
