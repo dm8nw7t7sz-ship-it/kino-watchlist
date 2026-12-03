@@ -29,7 +29,11 @@ export function parseYorckList(html) {
 export function parseYorckDetail(html) {
   const f = nextData(html)?.film?.fields;
   if (!f) return {};
-  return { originalTitle: f.originalTitle || null, year: f.year || null, tmdb: f.tmdbId || null };
+  const img = f.poster?.fields?.file?.url;
+  return {
+    originalTitle: f.originalTitle || null, year: f.year || null, tmdb: f.tmdbId || null,
+    poster: img ? 'https:' + img + '?w=342&fm=jpg&q=80' : null,
+  };
 }
 
 // ---------- Indiekino ----------
@@ -88,7 +92,8 @@ export function parseIndiekinoFilm(html) {
   const originalTitle = decode((box.match(/Original title: <\/span>([^<]+)</) || box.match(/Originaltitel: <\/span>([^<]+)</) || [])[1] || '') || null;
   const year = +((box.match(/\s(\d{4}),\s*\d+\s*min/) || box.match(/\s(\d{4})<br/) || [])[1]) || null;
   const imdb = (box.match(/imdb\.com\/(?:de\/)?title\/(tt\d+)/) || [])[1] || null;
-  return { originalTitle, year, imdb };
+  const img = (html.match(/\/material\/filme\/[^'" )]+_webdetail900\.jpg/) || [])[0];
+  return { originalTitle, year, imdb, still: img ? 'https://www.indiekino.de' + img : null };
 }
 
 // ---------- Letterboxd ----------
@@ -100,6 +105,14 @@ export function parseLetterboxdWatchlist(html) {
   });
   const pages = [...html.matchAll(/\/watchlist\/page\/(\d+)\//g)].map((m) => +m[1]);
   return { items, lastPage: pages.length ? Math.max(...pages) : 1 };
+}
+
+// Letterboxd-Filmseite (nach Weiterleitung von /tmdb/ID/ oder /imdb/ID/)
+export function parseLetterboxdFilm(html, url = '') {
+  const slug = (url.match(/\/film\/([^/]+)\//) || html.match(/og:url" content="https:\/\/letterboxd\.com\/film\/([^/]+)\//) || [])[1] || null;
+  let poster = (html.match(/"image":"(https:\/\/a\.ltrbxd\.com\/resized\/[^"]+)"/) || [])[1] || null;
+  if (poster) poster = poster.replace('-0-600-0-900-', '-0-230-0-345-');
+  return { slug, poster };
 }
 
 // ---------- Abgleich ----------

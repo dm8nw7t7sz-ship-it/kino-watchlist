@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   parseYorckList, parseYorckDetail, parseIndiekinoCinemaList, parseIndiekinoCinema,
-  parseIndiekinoFilm, parseLetterboxdWatchlist, norm,
+  parseIndiekinoFilm, parseLetterboxdWatchlist, parseLetterboxdFilm, norm,
 } from './parse.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -14,11 +14,11 @@ const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function get(url, tries = 3) {
+async function get(url, tries = 3, withUrl = false) {
   for (let i = 1; i <= tries; i++) {
     try {
       const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'de,en;q=0.8' } });
-      if (r.ok) return await r.text();
+      if (r.ok) return withUrl ? { text: await r.text(), url: r.url } : await r.text();
       if (r.status === 404) throw Object.assign(new Error(`404 ${url}`), { status: 404 });
       if (i === tries) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status });
     } catch (e) {
@@ -37,7 +37,7 @@ async function yorck(cache) {
   const films = parseYorckList(await get('https://www.yorck.de/de/filme'));
   const out = [];
   for (const f of films) {
-    const key = 'yorck:' + f.slug;
+    const key = 'yorck2:' + f.slug;
     if (!cache[key]) {
       try { cache[key] = parseYorckDetail(await get('https://www.yorck.de/de/filme/' + f.slug)); }
       catch (e) { console.warn('Yorck-Detail fehlgeschlagen:', f.slug, e.message); cache[key] = {}; }
@@ -45,7 +45,8 @@ async function yorck(cache) {
     }
     const d = cache[key];
     out.push({
-      title: f.title, originalTitle: d.originalTitle, year: d.year, tmdb: d.tmdb,
+      title: f.title, originalTitle: d.originalTitle, year: d.year, tmdb: d.tmdb, poster: d.poster,
+      link: 'https://www.yorck.de/de/filme/' + f.slug,
       shows: f.sessions.map((s) => ({
         cinema: s.cinema, time: s.time.slice(0, 16), versions: s.versions,
         ticket: 'https://www.yorck.de/de/filme/' + f.slug,
@@ -76,14 +77,14 @@ async function indiekino(cache) {
   }
   const out = [];
   for (const [filmPath, f] of byFilm) {
-    const key = 'indiekino:' + filmPath;
+    const key = 'indiekino2:' + filmPath;
     if (!cache[key]) {
       try { cache[key] = parseIndiekinoFilm(await get(base + filmPath)); }
       catch (e) { cache[key] = {}; }
       await sleep(250);
     }
     const d = cache[key];
-    out.push({ title: f.title, originalTitle: d.originalTitle, year: d.year, imdb: d.imdb, link: base + filmPath, shows: f.shows });
+    out.push({ title: f.title, originalTitle: d.originalTitle, year: d.year, imdb: d.imdb, still: d.still, link: base + filmPath, shows: f.shows });
   }
   console.log(`Indiekino: ${cinemas} Kinos, ${out.length} Filme`);
   return out;
@@ -97,11 +98,32 @@ function merge(lists) {
     const prev = map.get(k);
     if (!prev) { map.set(k, { ...f }); continue; }
     prev.shows.push(...f.shows);
-    for (const p of ['originalTitle', 'year', 'tmdb', 'imdb', 'link']) prev[p] ??= f[p];
+    for (const p of ['originalTitle', 'year', 'tmdb', 'imdb', 'link', 'poster', 'still']) prev[p] ??= f[p];
   }
   const films = [...map.values()];
   for (const f of films) f.shows.sort((a, b) => a.time.localeCompare(b.time));
   return films.sort((a, b) => a.title.localeCompare(b.title, 'de'));
+}
+
+// Letterboxd-Seite zu jedem Film finden (über TMDB- oder IMDb-Nummer): liefert Slug + Cover
+async function letterboxdLinks(films, cache) {
+  let found = 0;
+  for (const f of films) {
+    const id = f.tmdb ? 'tmdb/' + f.tmdb : f.imdb ? 'imdb/' + f.imdb : null;
+    if (!id) continue;
+    const key = 'lb:' + id;
+    if (!cache[key]) {
+      try {
+        const r = await get(`https://letterboxd.com/${id}/`, 2, true);
+        cache[key] = parseLetterboxdFilm(r.text, r.url);
+      } catch (e) { if (e.status === 404) cache[key] = { slug: null }; }
+      await sleep(900);
+    }
+    if (!cache[key]) continue;
+    if (cache[key].slug) { f.lb = cache[key].slug; found++; }
+    if (cache[key].poster) f.lbPoster = cache[key].poster;
+  }
+  console.log(`Letterboxd-Seiten gefunden: ${found} von ${films.length}`);
 }
 
 // ---------- Letterboxd-Watchlists ----------
@@ -151,6 +173,7 @@ if (!only || only === 'yorck' || only === 'indiekino') {
   }
   if (lists.flat().length) {
     const films = merge(lists);
+    await letterboxdLinks(films, cache);
     await fs.writeFile(path.join(DATA, 'programm.json'),
       JSON.stringify({ updated: new Date().toISOString(), sources, films }));
     console.log(`programm.json: ${films.length} Filme, ${films.reduce((n, f) => n + f.shows.length, 0)} Vorstellungen`);
